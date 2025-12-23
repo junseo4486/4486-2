@@ -1,211 +1,202 @@
+
 <!DOCTYPE html>
 <html lang="ko">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>벽돌깨기 - 무한 스테이지 루프</title>
+    <title>벽돌깨기: 보너스 에디션</title>
     <style>
-        body { background-color: #1a1a1a; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; color: white; font-family: sans-serif; overflow: hidden; touch-action: none; }
-        canvas { background: #000; border: 4px solid #444; box-shadow: 0 0 20px rgba(0,0,0,0.7); max-width: 100%; height: auto; }
-        .info { margin-bottom: 10px; font-size: 18px; font-weight: bold; }
+        body { background-color: #111; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; color: white; font-family: sans-serif; overflow: hidden; touch-action: none; }
+        canvas { background: #000; border: 4px solid #333; box-shadow: 0 0 30px rgba(0,0,0,0.8); max-width: 100%; height: auto; }
+        .info { margin-bottom: 10px; font-size: 18px; font-weight: bold; color: #00BFFF; text-shadow: 1px 1px 2px #000; }
     </style>
 </head>
 <body>
     <div class="info">STAGE: <span id="stage">1</span> | LIVES: <span id="lives">3</span> | SCORE: <span id="score">0</span></div>
-    <canvas id="gameCanvas" width="480" height="320"></canvas>
+    <canvas id="gameCanvas" width="480" height="420"></canvas>
 
 <script>
     const canvas = document.getElementById("gameCanvas");
     const ctx = canvas.getContext("2d");
 
-    let score = 0;
-    let lives = 3;
-    let currStage = 1;
-    let isGameOver = false;
-
-    let paddleHeight = 10;
-    let paddleWidth = 75;
-    let paddleX = (canvas.width - paddleWidth) / 2;
-    let rightPressed = false;
-    let leftPressed = false;
-
-    let balls = [];
-    let bricks = [];
-    let items = [];
+    let score = 0, lives = 3, currStage = 1, isGameOver = false;
+    let paddleHeight = 10, paddleWidth = 75, paddleX = (canvas.width - paddleWidth) / 2;
+    let rightPressed = false, leftPressed = false;
+    let balls = [], bricks = [], items = [];
     const ballRadius = 5;
 
-    // 조작 이벤트
+    let itemChance = 0.02; 
+    let widePaddleTimer = 0;
+    let paddleVisible = true;
+
     document.addEventListener("keydown", (e) => { if(e.key == "Right" || e.key == "ArrowRight") rightPressed = true; else if(e.key == "Left" || e.key == "ArrowLeft") leftPressed = true; });
     document.addEventListener("keyup", (e) => { if(e.key == "Right" || e.key == "ArrowRight") rightPressed = false; else if(e.key == "Left" || e.key == "ArrowLeft") leftPressed = false; });
-    document.addEventListener("mousemove", (e) => { movePaddle(e.clientX); });
-    document.addEventListener("touchmove", (e) => { movePaddle(e.touches[0].clientX); e.preventDefault(); }, {passive: false});
+    document.addEventListener("mousemove", (e) => { let relX = e.clientX - canvas.offsetLeft; if(relX > 0 && relX < canvas.width) paddleX = relX - paddleWidth/2; });
+    document.addEventListener("touchmove", (e) => { let relX = e.touches[0].clientX - canvas.offsetLeft; if(relX > 0 && relX < canvas.width) paddleX = relX - paddleWidth/2; e.preventDefault(); }, {passive: false});
 
-    function movePaddle(clientX) {
-        let relativeX = clientX - canvas.offsetLeft;
-        if(relativeX > 0 && relativeX < canvas.width) {
-            paddleX = relativeX - paddleWidth / 2;
-        }
+    function getSpeed() {
+        if (currStage === 1) return 3;
+        if (currStage <= 4) return 4;
+        if (currStage <= 7) return 5;
+        return 6;
     }
 
-    // 전체 게임 리셋 (완전 처음으로)
-    function fullReset() {
-        score = 0;
-        lives = 3;
-        currStage = 1;
-        document.getElementById("score").innerText = score;
-        document.getElementById("stage").innerText = currStage;
-        createBricks();
-        resetBallOnly();
-    }
-
-    // 스테이지별 벽돌 생성
     function createBricks() {
-        const rows = 2 + currStage; 
-        const cols = 6;
         bricks = [];
-        for(let r=0; r<rows; r++) {
+        const layouts = [
+            [], // 0
+            [[1,1,1,1,1,1]], // 1
+            [[2,1,1,1,1,2],[1,1,1,1,1,1]], // 2
+            [[2,2,2,2,2,2],[1,1,1,1,1,1]], // 3
+            [[3,1,1,1,1,3],[2,2,2,2,2,2]], // 4
+            [[3,2,1,1,2,3],[3,2,1,1,2,3]], // 5
+            [[3,3,3,3,3,3],[2,2,2,2,2,2],[1,1,1,1,1,1]], // 6
+            [[3,0,3,3,0,3],[0,2,2,2,2,0],[3,1,1,1,1,3]], // 7
+            [[3,3,3,3,3,3],[3,3,3,3,3,3],[2,2,2,2,2,2]], // 8
+            [[3,2,3,2,3,2],[2,3,2,3,2,3],[3,2,3,2,3,2]], // 9
+            [[3,3,3,3,3,3],[3,2,2,2,2,3],[3,2,1,1,2,3],[3,3,3,3,3,3]], // 10
+            [[3,3,3,3,3,3],[3,3,3,3,3,3],[3,3,3,3,3,3],[3,3,3,3,3,3],[3,3,3,3,3,3],[3,3,3,3,3,3]] // BONUS (11)
+        ];
+        
+        let layout = layouts[currStage > 11 ? 11 : currStage];
+        for(let r=0; r<layout.length; r++) {
             bricks[r] = [];
-            for(let c=0; c<cols; c++) {
-                bricks[r][c] = { x: 0, y: 0, status: 1 };
+            for(let c=0; c<layout[r].length; c++) {
+                bricks[r][c] = { x: 0, y: 0, status: layout[r][c], cool: 0, cracked: false };
             }
         }
     }
 
-    // 공 위치만 초기화 (죽었을 때)
     function resetBallOnly() {
-        let speed = 2 + (currStage * 0.5);
-        balls = [{ x: canvas.width/2, y: canvas.height-30, dx: speed, dy: -speed, power: false }];
-        items = []; 
+        let s = getSpeed();
+        balls = [{ x: canvas.width/2, y: canvas.height-30, dx: s, dy: -s, power: false }];
+        items = [];
         document.getElementById("lives").innerText = lives;
-        paddleWidth = 75; // 패들 길이 초기화
+        document.getElementById("stage").innerText = (currStage === 11) ? "BONUS" : currStage;
     }
 
-    // 아이템 아이콘 그리기
+    function fullReset() {
+        score = 0; lives = 3; currStage = 1;
+        document.getElementById("score").innerText = score;
+        createBricks(); resetBallOnly();
+    }
+
+    function drawBricks() {
+        bricks.forEach((row, rIdx) => {
+            row.forEach((b, cIdx) => {
+                if(b.status > 0) {
+                    b.x = (cIdx*(70+7)) + 15;
+                    b.y = (rIdx*(20+7)) + 50;
+                    if(b.status === 3) ctx.fillStyle = "#808080";
+                    else if(b.status === 2) ctx.fillStyle = "#FFFFFF";
+                    else ctx.fillStyle = `hsl(${rIdx * 40}, 70%, 50%)`;
+                    ctx.fillRect(b.x, b.y, 70, 20);
+                    if(b.cracked) {
+                        ctx.strokeStyle = "rgba(0,0,0,0.4)";
+                        ctx.beginPath(); ctx.moveTo(b.x+10, b.y); ctx.lineTo(b.x+30, b.y+20); ctx.stroke();
+                    }
+                    if(b.cool > 0) b.cool--;
+                }
+            });
+        });
+    }
+
     function drawItemIcon(it) {
-        ctx.save();
-        ctx.translate(it.x, it.y);
-        if(it.type === 'split') {
-            ctx.fillStyle = "#00FF00";
-            ctx.beginPath(); ctx.arc(-4, 4, 4, 0, Math.PI*2); ctx.arc(4, 4, 4, 0, Math.PI*2); ctx.arc(0, -2, 4, 0, Math.PI*2); ctx.fill();
-        } else if(it.type === 'fire') {
-            ctx.fillStyle = "#FF4500";
-            ctx.beginPath(); ctx.moveTo(0, -10); ctx.quadraticCurveTo(8, 0, 0, 10); ctx.quadraticCurveTo(-8, 0, 0, -10); ctx.fill();
-        } else if(it.type === 'wide') {
-            ctx.strokeStyle = "#00BFFF"; ctx.lineWidth = 3;
-            ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(10, 0); ctx.moveTo(-10, 0); ctx.lineTo(-6, -4); ctx.moveTo(-10, 0); ctx.lineTo(-6, 4); ctx.moveTo(10, 0); ctx.lineTo(6, -4); ctx.moveTo(10, 0); ctx.lineTo(6, 4); ctx.stroke();
-        }
+        ctx.save(); ctx.translate(it.x, it.y);
+        if(it.type === 'split') { ctx.fillStyle = "#00FF00"; ctx.beginPath(); ctx.arc(-4,4,4,0,7); ctx.arc(4,4,4,0,7); ctx.arc(0,-2,4,0,7); ctx.fill(); }
+        else if(it.type === 'fire') { ctx.fillStyle = "#FF4500"; ctx.beginPath(); ctx.moveTo(0,-10); ctx.quadraticCurveTo(8,0,0,10); ctx.quadraticCurveTo(-8,0,0,-10); ctx.fill(); }
+        else if(it.type === 'wide') { ctx.strokeStyle = "#00BFFF"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-10,0); ctx.lineTo(10,0); ctx.stroke(); }
         ctx.restore();
     }
 
     function draw() {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
+        drawBricks();
 
-        // 벽돌 그리기
-        bricks.forEach((row, r) => {
-            row.forEach((b, c) => {
-                if(b.status == 1) {
-                    b.x = (c*(70+7)) + 15;
-                    b.y = (r*(20+7)) + 30;
-                    ctx.fillStyle = `hsl(${r * 45}, 70%, 50%)`;
-                    ctx.fillRect(b.x, b.y, 70, 20);
-                }
-            });
-        });
+        if (widePaddleTimer > 0) {
+            widePaddleTimer--;
+            paddleVisible = (widePaddleTimer < 60) ? (Math.floor(widePaddleTimer / 5) % 2 === 0) : true;
+            if (widePaddleTimer === 0) { paddleWidth = 75; paddleVisible = true; }
+        }
 
-        // 패들 그리기
-        ctx.fillStyle = "#00BFFF";
-        ctx.fillRect(paddleX, canvas.height-paddleHeight, paddleWidth, paddleHeight);
+        if (paddleVisible) {
+            ctx.fillStyle = widePaddleTimer > 0 ? "#FFD700" : "#00BFFF";
+            ctx.fillRect(paddleX, canvas.height-paddleHeight, paddleWidth, paddleHeight);
+        }
 
-        // 공 처리
         balls.forEach((ball, i) => {
-            ctx.beginPath();
-            ctx.arc(ball.x, ball.y, ballRadius, 0, Math.PI*2);
+            ctx.beginPath(); ctx.arc(ball.x, ball.y, ballRadius, 0, Math.PI*2);
             ctx.fillStyle = ball.power ? "#FF4500" : "white";
-            if(ball.power) { ctx.shadowBlur = 10; ctx.shadowColor = "red"; }
-            ctx.fill();
-            ctx.shadowBlur = 0;
-            ctx.closePath();
+            ctx.fill(); ctx.closePath();
 
             if(ball.x + ball.dx > canvas.width-ballRadius || ball.x + ball.dx < ballRadius) ball.dx = -ball.dx;
             if(ball.y + ball.dy < ballRadius) ball.dy = -ball.dy;
             else if(ball.y + ball.dy > canvas.height-ballRadius) {
-                if(ball.x > paddleX && ball.x < paddleX + paddleWidth) ball.dy = -ball.dy;
+                if(ball.x > paddleX && ball.x < paddleX + paddleWidth) ball.dy = -Math.abs(ball.dy);
                 else {
                     balls.splice(i, 1);
                     if(balls.length === 0) {
                         lives--;
-                        if(lives <= 0) {
-                            alert("게임 오버! 처음부터 다시 시작합니다.");
-                            fullReset(); // 3번 죽으면 모든 스테이지 리셋
-                        } else {
-                            resetBallOnly();
-                        }
+                        if(lives <= 0) { alert("게임 오버!"); fullReset(); }
+                        else resetBallOnly();
                     }
                 }
             }
             ball.x += ball.dx; ball.y += ball.dy;
         });
 
-        // 아이템 처리
         items.forEach((it, i) => {
-            it.y += 2;
-            drawItemIcon(it);
+            it.y += 2; drawItemIcon(it);
             if(it.y > canvas.height-paddleHeight && it.x > paddleX && it.x < paddleX+paddleWidth) {
                 if(it.type === 'split' && balls.length > 0) {
                     let b = balls[0];
-                    balls.push({x:b.x, y:b.y, dx:-b.dx, dy:b.dy, power:b.power}, {x:b.x, y:b.y, dx:b.dx, dy:-b.dy, power:b.power});
+                    balls.push({x:b.x, y:b.y, dx:-b.dx, dy:b.dy, power:b.power});
                 } else if(it.type === 'fire') {
                     balls.forEach(b => b.power = true);
-                    setTimeout(() => balls.forEach(b => b.power = false), 5000);
+                    setTimeout(() => balls.forEach(b => b.power = false), 6000);
                 } else if(it.type === 'wide') {
-                    paddleWidth = 130;
-                    setTimeout(() => paddleWidth = 75, 7000);
+                    paddleWidth = 140; widePaddleTimer = 600;
                 }
-                items.splice(i, 1);
+                itemChance = 0.02; items.splice(i, 1);
             } else if(it.y > canvas.height) items.splice(i, 1);
         });
 
-        // 충돌 체크
         for(let r=0; r<bricks.length; r++){
             for(let c=0; c<bricks[r].length; c++){
                 let b = bricks[r][c];
-                if(b.status == 1){
+                if(b.status > 0 && b.cool === 0){
                     balls.forEach(ball => {
                         if(ball.x > b.x && ball.x < b.x+70 && ball.y > b.y && ball.y < b.y+20){
-                            if(!ball.power) ball.dy = -ball.dy;
-                            b.status = 0; score += 10;
-                            document.getElementById("score").innerText = score;
-                            if(Math.random() < 0.02) {
-                                const types = ['split', 'fire', 'wide'];
-                                items.push({ x: b.x+35, y: b.y, type: types[Math.floor(Math.random()*3)] });
+                            if(!ball.power) { ball.dy = -ball.dy; b.cool = 5; }
+                            if(ball.power) b.status = 0;
+                            else {
+                                if(b.status === 3) b.status = 2;
+                                else if(b.status === 2 && !b.cracked) b.cracked = true;
+                                else b.status = 0;
+                            }
+                            if(b.status === 0) {
+                                score += 20; document.getElementById("score").innerText = score;
+                                if(Math.random() < itemChance) {
+                                    items.push({ x: b.x+35, y: b.y, type: ['split', 'fire', 'wide'][Math.floor(Math.random()*3)] });
+                                    itemChance = 0.02;
+                                } else itemChance += 0.005;
                             }
                             if(bricks.flat().every(br => br.status === 0)){
-                                if(currStage < 5) {
-                                    alert("STAGE CLEAR!");
-                                    currStage++;
-                                    createBricks();
-                                    resetBallOnly();
-                                    document.getElementById("stage").innerText = currStage;
-                                } else {
-                                    alert("축하합니다! 모든 스테이지 클리어!");
-                                    fullReset();
-                                }
+                                currStage++;
+                                if(currStage <= 11) { alert("STAGE CLEAR!"); createBricks(); resetBallOnly(); }
+                                else { alert("모든 스테이지 정복!"); fullReset(); }
                             }
                         }
                     });
                 }
             }
         }
-
         if(rightPressed && paddleX < canvas.width-paddleWidth) paddleX += 7;
         else if(leftPressed && paddleX > 0) paddleX -= 7;
-
         requestAnimationFrame(draw);
     }
-
-    createBricks();
-    resetBallOnly();
-    draw();
+    createBricks(); resetBallOnly(); draw();
 </script>
 </body>
 </html>
+
